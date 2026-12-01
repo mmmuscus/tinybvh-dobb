@@ -35,6 +35,8 @@ enum BVHLayout
 	EMBREE,		// for reference: latest Embree lib.
 	AMD_HWRT8,	// Native AMD 8-wide format
 	VULKAN_RT,	// for reference: the GPU driver's own acceleration structure, through Vulkan ray queries
+	DOBB,           // BVH_DOBB, OBB nodes
+	CWBVH_DOBBTREE, // CWBVH converted from the BVH_DOBB's own MBVH<8>: same tree, AABB nodes
 };
 
 class PrimitiveSet;
@@ -71,6 +73,7 @@ private:
 	bool rotationReported = false;
 	PrimitiveSet* primSet = 0;
 	BVHBase* bvh = 0;
+	BVH_DOBB* dobbSource = 0; // CWBVH_DOBBTREE: owns the MBVH<8> the CWBVH references
 	BuildFlags flags = NO_FLAGS;
 	float sah = 0, epo = 0;
 	bvh::v2::Bvh<bvh::v2::Node<float,3>> madmannbvh;

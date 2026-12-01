@@ -25,6 +25,8 @@ AccStruc::AccStruc( BVHLayout bvhLayout, BuildFlags bvhFlags )
 	if (layout == CWBVH) bvh = new BVH8_CWBVH();
 	if (layout == AMD_HWRT) bvh = new BVH4_AMD_HW();
 	if (layout == AMD_HWRT8) bvh = new CWBVH8_AMD_HW();
+	if (layout == DOBB) bvh = new BVH_DOBB();
+	if (layout == CWBVH_DOBBTREE) bvh = new BVH8_CWBVH(), dobbSource = new BVH_DOBB();
 	// set specified flags
 	if (bvh)
 	{
@@ -137,6 +139,18 @@ AccStruc::AccStruc( BVHLayout bvhLayout, BuildFlags bvhFlags )
 	{
 		strncpy( desc, "Vulkan driver BVH", sizeof( desc ) );
 		strncpy( shrt, "VkRT", sizeof( shrt ) );
+		break;
+	}
+	case DOBB:
+	{
+		strncpy(desc, "8-wide DOBB", sizeof(desc));
+		strncpy(shrt, "DOBB", sizeof(shrt));
+		break;
+	}
+	case CWBVH_DOBBTREE:
+	{
+		strncpy(desc, "8-wide CWBVH (DOBB tree)", sizeof(desc));
+		strncpy(shrt, "CWBVH_D", sizeof(shrt));
 		break;
 	}
 	default:
@@ -381,6 +395,22 @@ BVHBase* AccStruc::Build( PrimitiveSet* prims )
 			vulkanPrims = primSet;
 		}
 		vulkan->Build( (flags & HIGH) ? 2 : (flags & MEDIUM) ? 1 : 0 );
+		break;
+	}
+	case DOBB:
+	{
+		BVH_DOBB* dobbTree = (BVH_DOBB*)bvh;
+		if (flags & INDEXED) dobbTree->Build(primSet->verts, primSet->indices, primSet->primCount);
+		else dobbTree->Build(primSet->verts, primSet->primCount);
+		break;
+	}
+	case CWBVH_DOBBTREE:
+	{
+		BVH8_CWBVH* cwbvhTree = (BVH8_CWBVH*)bvh;
+		dobbSource->settings = bvh->settings; // build options were mapped onto the CWBVH's settings
+		if (flags & INDEXED) dobbSource->Build(primSet->verts, primSet->indices, primSet->primCount);
+		else dobbSource->Build(primSet->verts, primSet->primCount);
+		cwbvhTree->ConvertFrom(dobbSource->bvh8);
 		break;
 	}
 	default:

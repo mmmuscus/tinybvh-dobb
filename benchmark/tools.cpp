@@ -13,6 +13,8 @@ tinyocl::Kernel* amd8way_kernel = nullptr;
 tinyocl::Kernel* amd8way_kernel_any = nullptr;
 tinyocl::Kernel* cwbvh_kernel = nullptr;
 tinyocl::Kernel* cwbvh_kernel_any = nullptr;
+tinyocl::Kernel* dobb_kernel = nullptr;
+tinyocl::Kernel* dobb_kernel_any = nullptr;
 #endif
 
 FILE* csv = 0;
@@ -88,6 +90,8 @@ bool InitOpenCL( const char* gpuVendor )
 	gpu4way_kernel_any = new tinyocl::Kernel( "kernels/traverse.cl", "batch_gpu4way_any_packed" );
 	cwbvh_kernel = new tinyocl::Kernel( "kernels/traverse.cl", "batch_cwbvh_packed" );
 	cwbvh_kernel_any = new tinyocl::Kernel( "kernels/traverse.cl", "batch_cwbvh_any_packed" );
+	dobb_kernel = new tinyocl::Kernel("kernels/traverse.cl", "batch_dobb_packed");
+	dobb_kernel_any = new tinyocl::Kernel("kernels/traverse.cl", "batch_dobb_any_packed");
 	printf( "----------------------------------------------------------------\n" );
 	if (csv)
 	{

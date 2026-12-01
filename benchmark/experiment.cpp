@@ -18,6 +18,8 @@ extern tinyocl::Kernel* amd8way_kernel;
 extern tinyocl::Kernel* amd8way_kernel_any;
 extern tinyocl::Kernel* cwbvh_kernel;
 extern tinyocl::Kernel* cwbvh_kernel_any;
+extern tinyocl::Kernel* dobb_kernel;
+extern tinyocl::Kernel* dobb_kernel_any;
 static tinyocl::Kernel* kernel_nearest_rotated = 0; // GPU_BVH, GPU_BVH4, CWBVH with ROTATE; created on first use
 static tinyocl::Kernel* kernel_any_rotated = 0;
 static tinyocl::Kernel* gpu4way_kernel_rotated = 0;
@@ -69,8 +71,9 @@ void Experiment::Init( BVHLayout layout, BuildFlags buildFlags, Scene prims, Ray
 		primSet = prims;
 		raySet = rays;
 		flags = expFlags;
+		rayCacheIdx = (uint32_t)prims * 8 + (uint32_t)rays;
 		if (!cachedPrimSet[primSet]) cachedPrimSet[primSet] = new PrimitiveSet( primSet );
-		if (!cachedRaySet[raySet]) cachedRaySet[raySet] = new RayDistribution( (RaySet)raySet, cachedPrimSet[primSet] );
+		if (!cachedRaySet[rayCacheIdx]) cachedRaySet[rayCacheIdx] = new RayDistribution( (RaySet)raySet, cachedPrimSet[primSet] );
 		bvh = new AccStruc( layout, buildFlags ); // actual construction is postponed until ::Run.
 		// Create description.
 		title = new char[1024];
@@ -82,7 +85,7 @@ void Experiment::Init( BVHLayout layout, BuildFlags buildFlags, Scene prims, Ray
 			features, bvh->GetDescription(),
 			cachedPrimSet[primSet]->GetDescription(),
 			cachedPrimSet[primSet]->primCount / 1000,
-			cachedRaySet[raySet]->GetDescription() );
+			cachedRaySet[rayCacheIdx]->GetDescription() );
 		// Save a thumbnail of the scene / rayset if requested. 
 		// Must be .tga, only supported for single-threaded builds.
 		if (view)
@@ -93,7 +96,7 @@ void Experiment::Init( BVHLayout layout, BuildFlags buildFlags, Scene prims, Ray
 		// Save the set of rays if requested.
 		if (rayFile)
 		{
-			cachedRaySet[raySet]->WriteToFile( rayFile );
+			cachedRaySet[rayCacheIdx]->WriteToFile( rayFile );
 		}
 	}
 }
@@ -159,15 +162,15 @@ void Experiment::RunTraceExperiment()
 		else fprintf( csv, (flags & PACKETS) ? "cpu (packets)" : "cpu," );
 		fprintf( csv, "%s,%i,", cachedPrimSet[primSet]->shrt, cachedPrimSet[primSet]->primCount );
 		fprintf( csv, "%s,%s,", bvh->shrt, bvh->flagShrt );
-		fprintf( csv, "%s,", cachedRaySet[raySet]->shrt );
+		fprintf( csv, "%s,", cachedRaySet[rayCacheIdx]->shrt );
 		if (csv) fflush( csv );
 	}
 	// setup rays
-	int N = cachedRaySet[raySet]->rayCount;
+	int N = cachedRaySet[rayCacheIdx]->rayCount;
 	char* extensionRays = (char*)malloc64( N * 64 );
 	char* shadowRays = (char*)malloc64( N * 64 );
-	bvhvec3* O = cachedRaySet[raySet]->O, * D = cachedRaySet[raySet]->D;
-	float* tmin = cachedRaySet[raySet]->tmin, * tmax = cachedRaySet[raySet]->tmax;
+	bvhvec3* O = cachedRaySet[rayCacheIdx]->O, * D = cachedRaySet[rayCacheIdx]->D;
+	float* tmin = cachedRaySet[rayCacheIdx]->tmin, * tmax = cachedRaySet[rayCacheIdx]->tmax;
 	for (int i = 0; i < N; i++)
 	{
 		Ray r( O[i] + D[i] * tmin[i], D[i], tmax[i] - tmin[i] );
@@ -204,12 +207,20 @@ void Experiment::RunTraceExperiment()
 		runs = ocl_runs;
 		if (tgaFile) WriteImage( 0, (char*)gpuHitData->GetHostPtr() );
 	}
-	else if (flags & USE_GPU && bvh->layout == CWBVH)
+	else if (flags & USE_GPU && (bvh->layout == CWBVH || bvh->layout == CWBVH_DOBBTREE))
 	{
-		traceTime = RunGPU_CWBVH( extensionRays, N, false );
+		traceTime = RunGPU_CWBVH(extensionRays, N, false);
 		raysPerSecond = (float)(N * batchAmplifier) / traceTime;
 		runs = ocl_runs;
 		if (tgaFile) WriteImage( 0, (char*)gpuHitData->GetHostPtr() );
+	}
+	else if (flags & USE_GPU && bvh->layout == DOBB)
+	{
+		traceTime = RunGPU_DOBB(extensionRays, N, false);
+		raysPerSecond = (float)(N * batchAmplifier) / traceTime;
+		runs = ocl_runs;
+		VerifyDOBB(extensionRays, N, false);
+		if (tgaFile) WriteImage(0, (char*)gpuHitData->GetHostPtr());
 	}
 	else if (flags & USE_GPU && bvh->layout == AMD_HWRT)
 	{
@@ -326,9 +337,9 @@ void Experiment::RunTraceExperiment()
 			raysPerSecond = (float)(N * batchAmplifier) / traceTime;
 			runs = 40;
 		}
-		else if (flags & USE_GPU && bvh->layout == CWBVH)
+		else if (flags & USE_GPU && (bvh->layout == CWBVH || bvh->layout == CWBVH_DOBBTREE))
 		{
-			traceTime = RunGPU_CWBVH( extensionRays, N, true );
+			traceTime = RunGPU_CWBVH(extensionRays, N, true);
 			raysPerSecond = (float)(N * batchAmplifier) / traceTime;
 			runs = 40;
 		}
@@ -627,6 +638,27 @@ float Experiment::RunGPU_CWBVH( char* rayData, const int N, bool anyHit )
 	return (float)traceTime * 1e-9f;
 }
 
+float Experiment::RunGPU_DOBB(char* rayData, const int N, bool anyHit)
+{
+	BVH_DOBB* dobbTree = (BVH_DOBB*)bvh->GetBVH();
+	const DOBB_LUT& rotationTables = BVH_DOBB::GetLUT();
+	tinyocl::Buffer dobbNodes(dobbTree->usedNodes * sizeof(BVH_DOBB::BVHNode), dobbTree->dobbNode, tinyocl::Buffer::READONLY);
+	tinyocl::Buffer dobbTris(dobbTree->usedTriBlocks * sizeof(bvhvec4), dobbTree->dobbTris, tinyocl::Buffer::READONLY);
+	tinyocl::Buffer rotationValues(sizeof(rotationTables.rotationValueLUT), (void*)rotationTables.rotationValueLUT, tinyocl::Buffer::READONLY);
+	tinyocl::Buffer rotationIndices(sizeof(rotationTables.rotationLUT), (void*)rotationTables.rotationLUT, tinyocl::Buffer::READONLY);
+	dobbNodes.CopyToDevice();
+	dobbTris.CopyToDevice();
+	rotationValues.CopyToDevice();
+	rotationIndices.CopyToDevice();
+	PrepareRayData(rayData, N);
+	uint64_t traceTime = 0;
+	tinyocl::Kernel* kernel = anyHit ? dobb_kernel_any : dobb_kernel;
+	kernel->SetArguments(&dobbNodes, &dobbTris, &rotationValues, &rotationIndices, gpuRayData, gpuHitData);
+	ExperimentCore(kernel, N, traceTime);
+	gpuHitData->CopyFromDevice(); // also for any hit: VerifyDOBB reads the occlusion words
+	return (float)traceTime * 1e-9f;
+}
+
 float Experiment::RunGPU_AMD4( char* rayData, const int N, bool anyHit )
 {
 	// load AMD-specific kernel
@@ -665,6 +697,32 @@ float Experiment::RunGPU_AMD8( char* rayData, const int N, bool anyHit )
 	// get results from GPU for verification.
 	if (!anyHit) gpuHitData->CopyFromDevice();
 	return (float)traceTime * 1e-9f;
+}
+
+void Experiment::VerifyDOBB(const char* rayData, const int rayCount, const bool anyHit)
+{
+	const BVH_DOBB* dobbTree = (const BVH_DOBB*)bvh->GetBVH();
+	const bvhvec4* gpuHits = (const bvhvec4*)gpuHitData->GetHostPtr();   // closest: t, u, v, prim
+	const uint32_t* gpuOccluded = (const uint32_t*)gpuHitData->GetHostPtr(); // any hit: one word per ray
+	int distanceMismatches = 0, primMismatches = 0, occlusionMismatches = 0;
+	for (int rayIdx = 0; rayIdx < rayCount; rayIdx++)
+	{
+		Ray cpuRay = *(const Ray*)(rayData + rayIdx * 64); // a copy: Intersect changes hit.t
+		if (anyHit)
+		{
+			const bool cpuOccluded = dobbTree->IsOccluded(cpuRay);
+			if (cpuOccluded != (gpuOccluded[rayIdx] != 0)) occlusionMismatches++;
+			continue;
+		}
+		dobbTree->Intersect(cpuRay);
+		const float gpuDistance = gpuHits[rayIdx].x;
+		const float tolerance = 1e-4f * tinybvh_max(1.0f, cpuRay.hit.t < BVH_FAR ? cpuRay.hit.t : 1.0f);
+		const bool bothMissed = cpuRay.hit.t >= BVH_FAR && gpuDistance >= BVH_FAR;
+		if (!bothMissed && fabsf(cpuRay.hit.t - gpuDistance) > tolerance) distanceMismatches++;
+		else if (!bothMissed && cpuRay.hit.prim != as_uint_host(gpuHits[rayIdx].w)) primMismatches++;
+	}
+	if (anyHit) printf("DOBB verify (any hit): %i / %i occlusion mismatches\n", occlusionMismatches, rayCount);
+	else printf("DOBB verify (nearest): %i distance, %i prim mismatches / %i rays\n", distanceMismatches, primMismatches, rayCount);
 }
 
 #endif

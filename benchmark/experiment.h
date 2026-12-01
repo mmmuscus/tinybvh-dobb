@@ -41,8 +41,10 @@ private:
 	float RunGPU_BVH2( char* rayData, const int N, bool anyHit );
 	float RunGPU_BVH4( char* rayData, const int N, bool anyHit );
 	float RunGPU_CWBVH( char* rayData, const int N, bool anyHit );
+	float RunGPU_DOBB(char* rayData, const int N, bool anyHit);
 	float RunGPU_AMD4( char* rayData, const int N, bool anyHit );
 	float RunGPU_AMD8( char* rayData, const int N, bool anyHit );
+	void VerifyDOBB(const char* rayData, const int rayCount, const bool anyHit);
 	RaySet raySet = UNSPECIFIED;
 	Scene primSet = (Scene)0;
 	AccStruc* bvh = 0;
@@ -50,7 +52,8 @@ private:
 	char* title = 0, * tgaFile = 0, * bakedBVH = 0;
 	float buildTime = 0; // in seconds.
 	inline static PrimitiveSet* cachedPrimSet[99] = { 0 };
-	inline static RayDistribution* cachedRaySet[99] = { 0 };
+	uint32_t rayCacheIdx = 0;                                // scene * 8 + ray set
+	inline static RayDistribution* cachedRaySet[256] = { 0 }; // was [99]
 };
 
 inline ExperimentFlags operator|( ExperimentFlags a, ExperimentFlags b )
