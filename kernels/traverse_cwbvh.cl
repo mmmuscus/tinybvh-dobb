@@ -133,7 +133,7 @@ float4 traverse_cwbvh( global const float4* cwbvhNodes, global const float4* cwb
 	uint hitAddr = 0, stackPtr = 0;
 	float2 uv = (float2)(0);
 	float tmax = t;
-	const uint octinv4 = (7 - ((D.x < 0 ? 4 : 0) | (D.y < 0 ? 2 : 0) | (D.z < 0 ? 1 : 0))) * 0x1010101;
+	const uint octinv4 = 0;
 	const float3or4 rDs = rD * QUNPACK_SCALE; // per-ray, hoisted out of the node loop.
 	uint2 ngroup = (uint2)(0, 0x80000000), tgroup = (uint2)(0);
 	uint parentNode = 0;

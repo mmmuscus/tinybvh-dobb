@@ -195,13 +195,11 @@ int main()
 
 #endif
 
-#if 1
+#if 0
 
 	// 5. GPU TRAVERSAL, REFERENCE: the driver's own BVH through Vulkan ray queries, low-medium-high
 	// ROTATE: the BLAS in the frame BVH::Orient picks, the TLAS instance turns it back (Bistro: about 23 degrees).
-	scene = CRYTEK_SPONZA;
-	experiment.push_back(new Experiment(CWBVH_DOBBTREE, HPLOC, scene, PRIMARY_VIEW1, USE_GPU, "sponza_cwbvh.tga"));
-	experiment.push_back(new Experiment(DOBB, HPLOC, scene, PRIMARY_VIEW1, USE_GPU, "sponza_dobb.tga"));
+	scene = BISTRO_EXTERIOR;
 	experiment.push_back( new Experiment( GPU_BVH, SPATIALSPLITS | OPTIMIZE | ROTATE, scene, PRIMARY_VIEW1, USE_GPU ) );
 	experiment.push_back( new Experiment( VULKAN_RT, HIGH, scene, PRIMARY_VIEW1 ) );
 	experiment.push_back( new Experiment( GPU_BVH, SPATIALSPLITS | OPTIMIZE, scene, PRIMARY_VIEW2, USE_GPU ) );
@@ -226,6 +224,15 @@ int main()
 	experiment.push_back( new Experiment( VULKAN_RT, HIGH | ROTATE, scene, PRIMARY_VIEW3 ) );
 	experiment.push_back( new Experiment( VULKAN_RT, HIGH | ROTATE, scene, FIRST_BOUNCE ) );
 	experiment.push_back( new Experiment( VULKAN_RT, HIGH | ROTATE, scene, AO_RAYS ) ); */
+
+#endif
+
+#if 1
+
+	// 6. DOBB GPU TRAVERSAL: DOBB vs CWBVH built from the same MBVH<8>
+	scene = BISTRO_EXTERIOR;
+	experiment.push_back(new Experiment(CWBVH_DOBBTREE, HPLOC, scene, PRIMARY_VIEW1, USE_GPU, "bistro_cwbvh.tga"));
+	experiment.push_back(new Experiment(DOBB, HPLOC, scene, PRIMARY_VIEW1, USE_GPU, "bistro_dobb.tga"));
 
 #endif
 

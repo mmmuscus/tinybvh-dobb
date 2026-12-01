@@ -343,6 +343,13 @@ void Experiment::RunTraceExperiment()
 			raysPerSecond = (float)(N * batchAmplifier) / traceTime;
 			runs = 40;
 		}
+		else if (flags & USE_GPU && bvh->layout == DOBB)
+		{
+			traceTime = RunGPU_DOBB(extensionRays, N, true);
+			raysPerSecond = (float)(N * batchAmplifier) / traceTime;
+			runs = 40;
+			VerifyDOBB(extensionRays, N, true);
+		}
 		else if (flags & USE_GPU && bvh->layout == AMD_HWRT)
 		{
 			traceTime = RunGPU_AMD4( extensionRays, N, true );
@@ -699,6 +706,8 @@ float Experiment::RunGPU_AMD8( char* rayData, const int N, bool anyHit )
 	return (float)traceTime * 1e-9f;
 }
 
+static uint32_t FloatBitsToUint(const float value) { uint32_t bits; memcpy(&bits, &value, 4); return bits; }
+
 void Experiment::VerifyDOBB(const char* rayData, const int rayCount, const bool anyHit)
 {
 	const BVH_DOBB* dobbTree = (const BVH_DOBB*)bvh->GetBVH();
@@ -714,12 +723,20 @@ void Experiment::VerifyDOBB(const char* rayData, const int rayCount, const bool 
 			if (cpuOccluded != (gpuOccluded[rayIdx] != 0)) occlusionMismatches++;
 			continue;
 		}
+		const float rayLength = cpuRay.hit.t; // tmax before tracing: a miss leaves t at this value (CPU and GPU)
 		dobbTree->Intersect(cpuRay);
 		const float gpuDistance = gpuHits[rayIdx].x;
-		const float tolerance = 1e-4f * tinybvh_max(1.0f, cpuRay.hit.t < BVH_FAR ? cpuRay.hit.t : 1.0f);
-		const bool bothMissed = cpuRay.hit.t >= BVH_FAR && gpuDistance >= BVH_FAR;
-		if (!bothMissed && fabsf(cpuRay.hit.t - gpuDistance) > tolerance) distanceMismatches++;
-		else if (!bothMissed && cpuRay.hit.prim != as_uint_host(gpuHits[rayIdx].w)) primMismatches++;
+		const bool cpuMissed = cpuRay.hit.t >= rayLength, gpuMissed = gpuDistance >= rayLength;
+		const float tolerance = 1e-4f * tinybvh_max(1.0f, cpuRay.hit.t);
+		const bool distanceDiffers = cpuMissed != gpuMissed ||
+			(!cpuMissed && fabsf(cpuRay.hit.t - gpuDistance) > tolerance);
+		if (distanceDiffers)
+		{
+			if (distanceMismatches < 10) printf("ray %i: cpu t %f prim %u, gpu t %f prim %u\n", rayIdx,
+				cpuRay.hit.t, cpuRay.hit.prim, gpuDistance, FloatBitsToUint(gpuHits[rayIdx].w));
+			distanceMismatches++;
+		}
+		else if (!cpuMissed && cpuRay.hit.prim != FloatBitsToUint(gpuHits[rayIdx].w)) primMismatches++;
 	}
 	if (anyHit) printf("DOBB verify (any hit): %i / %i occlusion mismatches\n", occlusionMismatches, rayCount);
 	else printf("DOBB verify (nearest): %i distance, %i prim mismatches / %i rays\n", distanceMismatches, primMismatches, rayCount);
